@@ -80,8 +80,7 @@ jobs:
         with:
           path: .cache/quark-signin
           key: quark-signed-${{ steps.date.outputs.today }}
-
-- name: 推送签到结果到企业微信
+      - name: 推送签到结果到企业微信
         if: always()
         shell: bash
         env:
