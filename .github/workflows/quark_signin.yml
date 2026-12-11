@@ -80,3 +80,25 @@ jobs:
         with:
           path: .cache/quark-signin
           key: quark-signed-${{ steps.date.outputs.today }}
+
+- name: 推送签到结果到企业微信
+        if: always()
+        shell: bash
+        env:
+          WECHAT_WEBHOOK: ${{ secrets.WECHAT_WEBHOOK }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$JOB_STATUS" = "success" ]; then
+            TITLE="✅ 夸克网盘签到成功"
+          else
+            TITLE="❌ 夸克网盘签到失败，请查看日志"
+          fi
+          DATE=$(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M')
+          CONTENT="${TITLE}
+          时间：${DATE}
+          详情：${RUN_URL}"
+          BODY=$(jq -nc --arg content "$CONTENT" '{msgtype:"text", text:{content:$content}}')
+          curl -fsS -m 15 -X POST "$WECHAT_WEBHOOK" \
+            -H 'Content-Type: application/json' \
+            -d "$BODY"
