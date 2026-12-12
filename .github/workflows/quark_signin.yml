@@ -83,12 +83,17 @@ jobs:
 
       - name: 推送签到结果到企业微信
         if: always()
+        continue-on-error: true
         shell: bash
         env:
           WECHAT_WEBHOOK: ${{ secrets.WECHAT_WEBHOOK }}
           JOB_STATUS: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          if [ -z "$WECHAT_WEBHOOK" ]; then
+            echo "::warning::未配置 WECHAT_WEBHOOK，跳过企业微信推送。"
+            exit 0
+          fi
           if [ "$JOB_STATUS" = "success" ]; then
             TITLE="✅ 夸克网盘签到成功"
           else
@@ -99,12 +104,19 @@ jobs:
           时间：${DATE}
           详情：${RUN_URL}"
           BODY=$(jq -nc --arg content "$CONTENT" '{msgtype:"text", text:{content:$content}}')
-          curl -fsS -m 15 -X POST "$WECHAT_WEBHOOK" \
+          RESP=$(mktemp)
+          HTTP_CODE=$(curl -sS -m 15 -o "$RESP" -w '%{http_code}' -X POST "$WECHAT_WEBHOOK" \
             -H 'Content-Type: application/json' \
-            -d "$BODY"
+            -d "$BODY") || HTTP_CODE="000"
+          echo "企业微信返回 HTTP ${HTTP_CODE}"
+          echo "响应内容：$(head -c 500 "$RESP")"
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::warning::企业微信推送失败（HTTP ${HTTP_CODE}），签到本身不受影响。"
+          fi
 
       - name: 推送签到结果到 QQ 群（经云函数）
         if: always()
+        continue-on-error: true
         shell: bash
         env:
           SCF_URL: ${{ secrets.SCF_URL }}
@@ -112,6 +124,10 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          if [ -z "$SCF_URL" ]; then
+            echo "::warning::未配置 SCF_URL，跳过 QQ 群推送。"
+            exit 0
+          fi
           if [ "$JOB_STATUS" = "success" ]; then
             TITLE="✅ 夸克网盘签到成功"
           else
@@ -122,9 +138,13 @@ jobs:
           时间：${DATE}
           详情：${RUN_URL}"
           BODY=$(jq -nc --arg content "$CONTENT" '{content:$content}')
-          curl -fsS -m 20 -X POST "$SCF_URL" \
+          RESP=$(mktemp)
+          HTTP_CODE=$(curl -sS -m 20 -o "$RESP" -w '%{http_code}' -X POST "$SCF_URL" \
             -H "x-wf-token: ${WF_TOKEN}" \
             -H 'Content-Type: application/json; charset=utf-8' \
-            -d "$BODY"
-
-
+            -d "$BODY") || HTTP_CODE="000"
+          echo "云函数返回 HTTP ${HTTP_CODE}"
+          echo "响应内容：$(head -c 500 "$RESP")"
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::warning::QQ 群推送失败（HTTP ${HTTP_CODE}），签到本身不受影响。请检查云函数日志。"
+          fi
