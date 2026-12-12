@@ -113,7 +113,7 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          TOKEN=$(curl -fsS -X POST 'https://bots.qq.com/app/getAppAccessToken' \
+          TOKEN=$(curl -fsS -X POST 'https://api.bot.qq.com/app/getAppAccessToken' \
             -H 'Content-Type: application/json' \
             -d "{\"appId\":\"$QQ_APPID\",\"clientSecret\":\"$QQ_APPSECRET\"}" | jq -r '.access_token')
           if [ "$JOB_STATUS" = "success" ]; then
