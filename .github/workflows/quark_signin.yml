@@ -101,13 +101,13 @@ jobs:
           curl -fsS -m 15 -X POST "$WECHAT_WEBHOOK" \
             -H 'Content-Type: application/json' \
             -d "$BODY"
-      - name: 推送签到结果到 QQ 机器人
+      - name: 推送签到结果到 QQ 群
   if: always()
   shell: bash
   env:
     QQ_APPID: ${{ secrets.QQ_APPID }}
     QQ_APPSECRET: ${{ secrets.QQ_APPSECRET }}
-    QQ_OPENID: ${{ secrets.QQ_OPENID }}
+    QQ_GROUP_OPENID: ${{ secrets.QQ_GROUP_OPENID }}
     JOB_STATUS: ${{ job.status }}
     RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
   run: |
@@ -124,7 +124,8 @@ jobs:
     时间：${DATE}
     详情：${RUN_URL}"
     BODY=$(jq -nc --arg content "$CONTENT" '{msg_type:0, content:$content}')
-    curl -fsS -X POST "https://api.bot.qq.com/v2/users/${QQ_OPENID}/messages" \
+    curl -fsS -X POST "https://api.bot.qq.com/v2/groups/${QQ_GROUP_OPENID}/messages" \
       -H "Authorization: QQBot ${TOKEN}" \
       -H 'Content-Type: application/json; charset=utf-8' \
       -d "$BODY"
+
