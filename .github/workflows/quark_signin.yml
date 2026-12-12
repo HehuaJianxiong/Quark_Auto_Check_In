@@ -103,19 +103,15 @@ jobs:
             -H 'Content-Type: application/json' \
             -d "$BODY"
 
-      - name: 推送签到结果到 QQ 群
+      - name: 推送签到结果到 QQ 群（经云函数）
         if: always()
         shell: bash
         env:
-          QQ_APPID: ${{ secrets.QQ_APPID }}
-          QQ_APPSECRET: ${{ secrets.QQ_APPSECRET }}
-          QQ_GROUP_OPENID: ${{ secrets.QQ_GROUP_OPENID }}
+          SCF_URL: ${{ secrets.SCF_URL }}
+          WF_TOKEN: ${{ secrets.WF_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          TOKEN=$(curl -fsS -X POST 'https://api.bot.qq.com/app/getAppAccessToken' \
-            -H 'Content-Type: application/json' \
-            -d "{\"appId\":\"$QQ_APPID\",\"clientSecret\":\"$QQ_APPSECRET\"}" | jq -r '.access_token')
           if [ "$JOB_STATUS" = "success" ]; then
             TITLE="✅ 夸克网盘签到成功"
           else
@@ -125,9 +121,10 @@ jobs:
           CONTENT="${TITLE}
           时间：${DATE}
           详情：${RUN_URL}"
-          BODY=$(jq -nc --arg content "$CONTENT" '{msg_type:0, content:$content}')
-          curl -fsS -X POST "https://api.bot.qq.com/v2/groups/${QQ_GROUP_OPENID}/messages" \
-            -H "Authorization: QQBot ${TOKEN}" \
+          BODY=$(jq -nc --arg content "$CONTENT" '{content:$content}')
+          curl -fsS -m 20 -X POST "$SCF_URL" \
+            -H "x-wf-token: ${WF_TOKEN}" \
             -H 'Content-Type: application/json; charset=utf-8' \
             -d "$BODY"
+
 
