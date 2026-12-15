@@ -96,30 +96,50 @@ jobs:
             echo "::warning::未配置 WECHAT_WEBHOOK，跳过企业微信推送。"
             exit 0
           fi
-          SIGNIN_USER="${SIGNIN_USER:-玩名堂}"
-          if [ "$SKIPPED" = "true" ]; then
-            TITLE="✅ 夸克网盘今日已签到，请勿重复签到"
-          elif [ "$JOB_STATUS" = "success" ]; then
-            TITLE="✅ 夸克网盘签到成功"
-          else
-            TITLE="❌ 夸克网盘签到失败，请查看日志"
-          fi
           DATE=$(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M')
-          CONTENT=$(printf '%s\n%s\n%s\n%s' \
-            "用户：${SIGNIN_USER}" \
-            "${TITLE}" \
-            "时间：${DATE}" \
-            "坚持签到，每天一点，积少成多。")
-          BODY=$(jq -nc --arg content "$CONTENT" '{msgtype:"text", text:{content:$content}}')
-          RESP=$(mktemp)
-          HTTP_CODE=$(curl -sS -m 15 -o "$RESP" -w '%{http_code}' -X POST "$WECHAT_WEBHOOK" \
-            -H 'Content-Type: application/json' \
-            -d "$BODY") || HTTP_CODE="000"
-          echo "企业微信返回 HTTP ${HTTP_CODE}"
-          echo "响应内容：$(head -c 500 "$RESP")"
-          if [ "$HTTP_CODE" != "200" ]; then
-            echo "::warning::企业微信推送失败（HTTP ${HTTP_CODE}），签到本身不受影响。"
+
+          send_one() {
+            local user="$1" title="$2"
+            local content body resp http_code
+            content=$(printf '%s\n%s\n%s\n%s' \
+              "用户：${user}" \
+              "${title}" \
+              "时间：${DATE}" \
+              "坚持签到，每天一点，积少成多。")
+            body=$(jq -nc --arg content "$content" '{msgtype:"text", text:{content:$content}}')
+            resp=$(mktemp)
+            http_code=$(curl -sS -m 15 -o "$resp" -w '%{http_code}' -X POST "$WECHAT_WEBHOOK" \
+              -H 'Content-Type: application/json' \
+              -d "$body") || http_code="000"
+            echo "企业微信[${user}]返回 HTTP ${http_code}；响应：$(head -c 300 "$resp")"
+            if [ "$http_code" != "200" ]; then
+              echo "::warning::企业微信推送失败（${user}，HTTP ${http_code}），签到本身不受影响。"
+            fi
+          }
+
+          # 今日已跳过：无逐账号结果，发一条汇总提示
+          if [ "$SKIPPED" = "true" ] || [ ! -f quark_result.json ]; then
+            U="${SIGNIN_USER:-玩名堂}"
+            if [ "$SKIPPED" = "true" ]; then
+              send_one "$U" "✅ 夸克网盘今日已签到，请勿重复签到"
+            else
+              send_one "$U" "❌ 夸克网盘签到失败，请查看日志"
+            fi
+            exit 0
           fi
+
+          # 正常场景：逐个账号分别推送
+          TOTAL=$(jq 'length' quark_result.json)
+          echo "检测到 ${TOTAL} 个账号结果，逐个推送企业微信。"
+          for ((i=0; i<TOTAL; i++)); do
+            USER=$(jq -r ".[$i].user // (\"账号\" + ($i+1|tostring))" quark_result.json)
+            OK=$(jq -r ".[$i].ok" quark_result.json)
+            if [ "$OK" = "true" ]; then
+              send_one "$USER" "✅ 夸克网盘签到成功"
+            else
+              send_one "$USER" "❌ 夸克网盘签到失败，请查看日志"
+            fi
+          done
 
       - name: 推送签到结果到 QQ 群（经云函数）
         if: always()
@@ -138,27 +158,47 @@ jobs:
             exit 0
           fi
           SIGNIN_USER="${SIGNIN_USER:-玩名堂}"
-          if [ "$SKIPPED" = "true" ]; then
-            TITLE="✅ 夸克网盘今日已签到，请勿重复签到"
-          elif [ "$JOB_STATUS" = "success" ]; then
-            TITLE="✅ 夸克网盘签到成功"
-          else
-            TITLE="❌ 夸克网盘签到失败，请查看日志"
-          fi
           DATE=$(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M')
-          CONTENT=$(printf '%s\n%s\n%s\n%s' \
-            "用户：${SIGNIN_USER}" \
-            "${TITLE}" \
-            "时间：${DATE}" \
-            "坚持签到，每天一点，积少成多。")
-          BODY=$(jq -nc --arg content "$CONTENT" '{content:$content}')
-          RESP=$(mktemp)
-          HTTP_CODE=$(curl -sS -m 20 -o "$RESP" -w '%{http_code}' -X POST "$SCF_URL" \
-            -H "x-wf-token: ${WF_TOKEN}" \
-            -H 'Content-Type: application/json; charset=utf-8' \
-            -d "$BODY") || HTTP_CODE="000"
-          echo "云函数返回 HTTP ${HTTP_CODE}"
-          echo "响应内容：$(head -c 500 "$RESP")"
-          if [ "$HTTP_CODE" != "200" ]; then
-            echo "::warning::QQ 群推送失败（HTTP ${HTTP_CODE}），签到本身不受影响。请检查云函数日志。"
+
+          send_one() {
+            local user="$1" title="$2"
+            local content body resp http_code
+            content=$(printf '%s\n%s\n%s\n%s' \
+              "用户：${user}" \
+              "${title}" \
+              "时间：${DATE}" \
+              "坚持签到，每天一点，积少成多。")
+            body=$(jq -nc --arg content "$content" '{content:$content}')
+            resp=$(mktemp)
+            http_code=$(curl -sS -m 20 -o "$resp" -w '%{http_code}' -X POST "$SCF_URL" \
+              -H "x-wf-token: ${WF_TOKEN}" \
+              -H 'Content-Type: application/json; charset=utf-8' \
+              -d "$body") || http_code="000"
+            echo "QQ群[${user}]返回 HTTP ${http_code}"
+            echo "响应内容：$(head -c 300 "$resp")"
+            if [ "$http_code" != "200" ]; then
+              echo "::warning::QQ 群推送失败（${user}，HTTP ${http_code}）。请检查云函数日志。"
+            fi
+          }
+
+          if [ "$SKIPPED" = "true" ] || [ ! -f quark_result.json ]; then
+            if [ "$SKIPPED" = "true" ]; then
+              send_one "$SIGNIN_USER" "✅ 夸克网盘今日已签到，请勿重复签到"
+            else
+              send_one "$SIGNIN_USER" "❌ 夸克网盘签到失败，请查看日志"
+            fi
+            exit 0
           fi
+
+          TOTAL=$(jq 'length' quark_result.json)
+          echo "检测到 ${TOTAL} 个账号，逐个推送 QQ 群。"
+          for ((i=0; i<TOTAL; i++)); do
+            USER=$(jq -r ".[$i].user // (\"账号\" + ($i+1|tostring))" quark_result.json)
+            OK=$(jq -r ".[$i].ok" quark_result.json)
+            if [ "$OK" = "true" ]; then
+              TITLE="✅ 夸克网盘签到成功"
+            else
+              TITLE="❌ 夸克网盘签到失败，请查看日志"
+            fi
+            send_one "$USER" "$TITLE"
+          done
