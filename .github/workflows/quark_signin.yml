@@ -88,6 +88,7 @@ jobs:
         env:
           WECHAT_WEBHOOK: ${{ secrets.WECHAT_WEBHOOK }}
           JOB_STATUS: ${{ job.status }}
+          SKIPPED: ${{ steps.cache-success.outputs.cache-hit }}
           SIGNIN_USER: ${{ secrets.SIGNIN_USER }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -96,7 +97,9 @@ jobs:
             exit 0
           fi
           SIGNIN_USER="${SIGNIN_USER:-玩名堂}"
-          if [ "$JOB_STATUS" = "success" ]; then
+          if [ "$SKIPPED" = "true" ]; then
+            TITLE="✅ 夸克网盘今日已签到，请勿重复签到"
+          elif [ "$JOB_STATUS" = "success" ]; then
             TITLE="✅ 夸克网盘签到成功"
           else
             TITLE="❌ 夸克网盘签到失败，请查看日志"
@@ -126,6 +129,7 @@ jobs:
           SCF_URL: ${{ secrets.SCF_URL }}
           WF_TOKEN: ${{ secrets.WF_TOKEN }}
           JOB_STATUS: ${{ job.status }}
+          SKIPPED: ${{ steps.cache-success.outputs.cache-hit }}
           SIGNIN_USER: ${{ secrets.SIGNIN_USER }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -134,7 +138,9 @@ jobs:
             exit 0
           fi
           SIGNIN_USER="${SIGNIN_USER:-玩名堂}"
-          if [ "$JOB_STATUS" = "success" ]; then
+          if [ "$SKIPPED" = "true" ]; then
+            TITLE="✅ 夸克网盘今日已签到，请勿重复签到"
+          elif [ "$JOB_STATUS" = "success" ]; then
             TITLE="✅ 夸克网盘签到成功"
           else
             TITLE="❌ 夸克网盘签到失败，请查看日志"
