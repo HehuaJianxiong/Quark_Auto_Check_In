@@ -7,6 +7,7 @@ and the newer captured-URL format are supported.
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import re
@@ -48,6 +49,17 @@ def split_account_entries(raw_value: str | None) -> list[str]:
     if not entries:
         raise ConfigError("COOKIE_QUARK 中没有可用的账号配置")
     return entries
+
+
+def peek_user(entry: str, index: int) -> str:
+    """Best-effort read of the user= name, even when the account entry is invalid."""
+
+    for field in entry.split(";"):
+        field = field.strip()
+        key, separator, value = field.partition("=")
+        if separator and key.strip() == "user" and value.strip():
+            return value.strip()
+    return f"账号{index}"
 
 
 def extract_params(url: str) -> dict[str, str]:
@@ -254,20 +266,37 @@ def main(
 
     print(f"✅ 检测到共 {len(entries)} 个夸克账号\n")
     results: list[str] = []
+    structured: list[dict[str, object]] = []
     failures = 0
 
     for index, entry in enumerate(entries, start=1):
         heading = f"🙍🏻‍♂️ 第 {index} 个账号"
+        user = peek_user(entry, index)
         try:
             account = parse_account(entry, index)
+            user = account.get("user") or user
             result = quark_factory(account).do_sign()
             results.append(f"{heading}\n{result}")
+            structured.append({"user": user, "ok": True, "detail": result})
         except (ConfigError, QuarkAPIError, KeyError, TypeError, ValueError) as exc:
             failures += 1
             results.append(f"{heading}\n❌ {exc}")
+            structured.append({"user": user, "ok": False, "detail": str(exc)})
         except Exception as exc:  # Keep later accounts running on unexpected errors.
             failures += 1
             results.append(f"{heading}\n❌ 未知错误：{type(exc).__name__}")
+            structured.append(
+                {"user": user, "ok": False, "detail": f"未知错误：{type(exc).__name__}"}
+            )
+
+    # Write machine-readable per-account result for notification steps.
+    result_path = os.getenv("QUARK_RESULT_FILE", "quark_result.json")
+    try:
+        with open(result_path, "w", encoding="utf-8") as handle:
+            json.dump(structured, handle, ensure_ascii=False, indent=2)
+        print(f"\n📄 已写出逐账号结果：{result_path}")
+    except OSError as exc:
+        print(f"⚠️ 写出 {result_path} 失败：{exc}")
 
     summary = "\n\n".join(results)
     send("夸克自动签到", summary)
