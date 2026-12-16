@@ -90,6 +90,7 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           SKIPPED: ${{ steps.cache-success.outputs.cache-hit }}
           SIGNIN_USER: ${{ secrets.SIGNIN_USER }}
+          COOKIE_QUARK: ${{ secrets.COOKIE_QUARK }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ -z "$WECHAT_WEBHOOK" ]; then
@@ -117,14 +118,25 @@ jobs:
             fi
           }
 
-          # 今日已跳过：无逐账号结果，发一条汇总提示
+          # 今日已跳过：从 COOKIE_QUARK 解析账号名，逐个账号发提示
+          extract_users() {
+            printf '%s' "${COOKIE_QUARK:-}" | python3 -c 'import sys,re; raw=sys.stdin.read(); entries=[x.strip() for x in re.split(r"\r?\n|&&",raw) if x.strip()]; names=[next((v.strip() for k,s,v in (f.strip().partition("=") for f in e.split(";")) if s and k.strip()=="user" and v.strip()), "账号"+str(i+1)) for i,e in enumerate(entries)]; sys.stdout.write("\n".join(names))'
+          }
+
           if [ "$SKIPPED" = "true" ] || [ ! -f quark_result.json ]; then
-            U="${SIGNIN_USER:-玩名堂}"
             if [ "$SKIPPED" = "true" ]; then
-              send_one "$U" "✅ 夸克网盘今日已签到，请勿重复签到"
+              SKIP_TITLE="✅ 夸克网盘今日已签到，请勿重复签到"
             else
-              send_one "$U" "❌ 夸克网盘签到失败，请查看日志"
+              SKIP_TITLE="❌ 夸克网盘签到失败，请查看日志"
             fi
+            mapfile -t SKIP_USERS < <(extract_users)
+            if [ ${#SKIP_USERS[@]} -eq 0 ]; then
+              SKIP_USERS=("${SIGNIN_USER:-玩名堂}")
+            fi
+            echo "跳过场景：检测到 ${#SKIP_USERS[@]} 个账号，逐个推送企业微信。"
+            for U in "${SKIP_USERS[@]}"; do
+              send_one "$U" "$SKIP_TITLE"
+            done
             exit 0
           fi
 
@@ -151,6 +163,7 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           SKIPPED: ${{ steps.cache-success.outputs.cache-hit }}
           SIGNIN_USER: ${{ secrets.SIGNIN_USER }}
+          COOKIE_QUARK: ${{ secrets.COOKIE_QUARK }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ -z "$SCF_URL" ]; then
@@ -181,12 +194,24 @@ jobs:
             fi
           }
 
+          extract_users() {
+            printf '%s' "${COOKIE_QUARK:-}" | python3 -c 'import sys,re; raw=sys.stdin.read(); entries=[x.strip() for x in re.split(r"\r?\n|&&",raw) if x.strip()]; names=[next((v.strip() for k,s,v in (f.strip().partition("=") for f in e.split(";")) if s and k.strip()=="user" and v.strip()), "账号"+str(i+1)) for i,e in enumerate(entries)]; sys.stdout.write("\n".join(names))'
+          }
+
           if [ "$SKIPPED" = "true" ] || [ ! -f quark_result.json ]; then
             if [ "$SKIPPED" = "true" ]; then
-              send_one "$SIGNIN_USER" "✅ 夸克网盘今日已签到，请勿重复签到"
+              SKIP_TITLE="✅ 夸克网盘今日已签到，请勿重复签到"
             else
-              send_one "$SIGNIN_USER" "❌ 夸克网盘签到失败，请查看日志"
+              SKIP_TITLE="❌ 夸克网盘签到失败，请查看日志"
             fi
+            mapfile -t SKIP_USERS < <(extract_users)
+            if [ ${#SKIP_USERS[@]} -eq 0 ]; then
+              SKIP_USERS=("$SIGNIN_USER")
+            fi
+            echo "跳过场景：检测到 ${#SKIP_USERS[@]} 个账号，逐个推送 QQ 群。"
+            for U in "${SKIP_USERS[@]}"; do
+              send_one "$U" "$SKIP_TITLE"
+            done
             exit 0
           fi
 
