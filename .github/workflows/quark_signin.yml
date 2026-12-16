@@ -175,22 +175,32 @@ jobs:
 
           send_one() {
             local user="$1" title="$2"
-            local content body resp http_code
+            local content body resp http_code attempt
             content=$(printf '%s\n%s\n%s\n%s' \
               "用户：${user}" \
               "${title}" \
               "时间：${DATE}" \
               "坚持签到，每天一点，积少成多。")
             body=$(jq -nc --arg content "$content" '{content:$content}')
-            resp=$(mktemp)
-            http_code=$(curl -sS -m 20 -o "$resp" -w '%{http_code}' -X POST "$SCF_URL" \
-              -H "x-wf-token: ${WF_TOKEN}" \
-              -H 'Content-Type: application/json; charset=utf-8' \
-              -d "$body") || http_code="000"
-            echo "QQ群[${user}]返回 HTTP ${http_code}"
-            echo "响应内容：$(head -c 300 "$resp")"
+            # 海外 Runner 到国内云函数偶发超时，失败自动重试最多 3 次
+            http_code="000"
+            for attempt in 1 2 3; do
+              resp=$(mktemp)
+              http_code=$(curl -sS -m 20 -o "$resp" -w '%{http_code}' -X POST "$SCF_URL" \
+                -H "x-wf-token: ${WF_TOKEN}" \
+                -H 'Content-Type: application/json; charset=utf-8' \
+                -d "$body") || http_code="000"
+              echo "QQ群[${user}]第 ${attempt} 次返回 HTTP ${http_code}；响应：$(head -c 300 "$resp")"
+              if [ "$http_code" = "200" ]; then
+                break
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "QQ群[${user}]推送未成功，3 秒后重试..."
+                sleep 3
+              fi
+            done
             if [ "$http_code" != "200" ]; then
-              echo "::warning::QQ 群推送失败（${user}，HTTP ${http_code}）。请检查云函数日志。"
+              echo "::warning::QQ 群推送失败（${user}，重试 3 次后 HTTP ${http_code}）。请检查云函数日志。"
             fi
           }
 
